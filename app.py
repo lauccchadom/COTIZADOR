@@ -318,41 +318,82 @@ def process_form(form_name):
 
 # ── UI ────────────────────────────────────────────────────────────────────────
 
+def clean_form_label(form_name):
+    """Hide leading numeric prefixes in UI labels (e.g. '01 - FORM' -> 'FORM')."""
+    return re.sub(r'^\s*\d+[\s._\-)]*', '', form_name).strip() or form_name
+
+
+def parse_order(value):
+    """Parse UI order value. Empty/invalid values go last."""
+    txt = value.strip()
+    if not txt:
+        return 10**9
+    try:
+        n = int(txt)
+        return n if n >= 0 else 10**9
+    except ValueError:
+        return 10**9
+
 def generate_selected():
-    selected = [f for f, v in checkboxes.items() if v.get() == 1]
+    selected = []
+    for form_name, vars_set in form_controls.items():
+        if vars_set["checked"].get() == 1:
+            selected.append((parse_order(vars_set["order"].get()), form_name))
+
     if not selected:
         messagebox.showwarning("Nada seleccionado", "Selecciona al menos un formulario.")
         return
-    results = [process_form(f) for f in selected]
+
+    selected.sort(key=lambda x: (x[0], clean_form_label(x[1]).lower()))
+    ordered_forms = [form_name for _, form_name in selected]
+    results = [process_form(form_name) for form_name in ordered_forms]
     messagebox.showinfo("Resumen", "\n".join(results))
 
 def select_all():
-    for v in checkboxes.values(): v.set(1)
+    for vars_set in form_controls.values():
+        vars_set["checked"].set(1)
 
 def deselect_all():
-    for v in checkboxes.values(): v.set(0)
+    for vars_set in form_controls.values():
+        vars_set["checked"].set(0)
 
 
 root = Tk()
 root.title("Generador de Documentos de Licitación")
-root.geometry("560x640")
+root.geometry("720x680")
 
 Label(root, text="Seleccionar Formularios", font=("Arial", 14, "bold")).pack(pady=12)
+Label(root, text="Asigna un número en 'Orden' para definir el procesamiento.", fg="#444444").pack()
 
 frame = Frame(root)
 frame.pack(fill="both", expand=True, padx=20)
 
-checkboxes = {}
+header = Frame(frame)
+header.pack(fill="x", pady=(6, 2))
+Label(header, text="Seleccionar", font=("Arial", 10, "bold"), width=12, anchor="w").grid(row=0, column=0, sticky="w")
+Label(header, text="Formulario", font=("Arial", 10, "bold"), anchor="w").grid(row=0, column=1, sticky="w")
+Label(header, text="Orden", font=("Arial", 10, "bold"), width=8).grid(row=0, column=2)
+
+form_controls = {}
 if os.path.exists(TEMPLATE_PATH):
     templates = sorted(f.replace(".docx","") for f in os.listdir(TEMPLATE_PATH) if f.endswith(".docx"))
 else:
     templates = []
     Label(frame, text="⚠ Carpeta de plantillas no encontrada", fg="red").pack()
 
-for form in templates:
-    var = IntVar()
-    Checkbutton(frame, text=form, variable=var, anchor="w").pack(fill="x")
-    checkboxes[form] = var
+for idx, form in enumerate(templates, start=1):
+    row = Frame(frame)
+    row.pack(fill="x", pady=2)
+
+    checked_var = IntVar()
+    order_var = StringVar(value=str(idx))
+
+    Checkbutton(row, variable=checked_var).grid(row=0, column=0, padx=(2, 10), sticky="w")
+    Label(row, text=clean_form_label(form), anchor="w").grid(row=0, column=1, sticky="w")
+    Entry(row, textvariable=order_var, width=8, justify="center").grid(row=0, column=2, padx=(8, 0))
+
+    row.grid_columnconfigure(1, weight=1)
+    form_controls[form] = {"checked": checked_var, "order": order_var}
 
 bf = Frame(root)
 bf.pack(pady=12)
